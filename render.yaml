@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: prime-league
+    runtime: node
+    plan: starter
+    buildCommand: npm install --ignore-scripts && npm test
+    startCommand: npm start
+    healthCheckPath: /healthz
+    numInstances: 1
+    disk:
+      name: prime-data
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: NODE_VERSION
+        value: 24.14.0
+      - key: DATABASE_PATH
+        value: /var/data/prime.sqlite
+      - key: BETA_AUTH_HASH
+        sync: false
