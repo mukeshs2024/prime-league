@@ -1,10 +1,12 @@
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { openPostgres,postgresAdapter } from './postgres-adapter.js';
 import worker from './worker.js';
 
-const hash=process.env.BETA_AUTH_HASH||'';
+const password=process.env.BETA_ACCESS_PASSWORD;
+const hash=process.env.BETA_AUTH_HASH||(password?createHash('sha256').update('beta:'+password).digest('hex'):'');
 if(!/^[a-f0-9]{64}$/.test(hash)) throw Error('Set BETA_AUTH_HASH to a SHA-256 lowercase hexadecimal digest.');
 const port=Number(process.env.PORT||10000);
 const origin=new URL(process.env.PUBLIC_ORIGIN||process.env.RENDER_EXTERNAL_URL||('http://localhost:'+port)).origin;
@@ -18,7 +20,8 @@ const env={DB:db,BETA_AUTH_HASH:hash,PRIME_PUBLIC_ORIGIN:origin,PRIME_INDEXABLE:
 const pending=new Set();
 const ctx={waitUntil(p){const task=Promise.resolve(p).catch(e=>console.error('Background task failed',e.message)).finally(()=>pending.delete(task));pending.add(task);}};
 function scheduled(){Promise.resolve(worker.scheduled({},env,ctx)).catch(e=>console.error('Scheduler failed',e.message));}
-scheduled();
+await worker.scheduled({},env,ctx);
+await Promise.allSettled([...pending]);
 const timer=setInterval(scheduled,60000);timer.unref();
 
 const server=http.createServer(async (req,res)=>{
