@@ -14,6 +14,7 @@ export function translate(sql) {
   sql=sql.replace(/\bAS (weeklyDaily|weeklyWins|roomIndex|startAt)\b/g,'AS "$1"');
   if(/^INSERT OR REPLACE INTO player_media_v5/i.test(sql))sql=sql.replace(/^INSERT OR REPLACE/i,'INSERT')+' ON CONFLICT(id) DO UPDATE SET source=EXCLUDED.source,mime=EXCLUDED.mime,data=EXCLUDED.data';
   if(/^INSERT OR IGNORE/i.test(sql))sql=sql.replace(/^INSERT OR IGNORE/i,'INSERT')+' ON CONFLICT DO NOTHING';
+  sql=sql.replace(/SET count=count\+1 WHERE count</g,'SET count=request_limits_v15.count+1 WHERE request_limits_v15.count<');
   let i=0;
   return sql.replace(/'(?:''|[^'])*'|\?/g,m=>m==='?'?'$'+(++i):m);
 }
