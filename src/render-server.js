@@ -1,15 +1,20 @@
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { openDatabase,d1Adapter } from './sqlite-adapter.js';
+import { openPostgres,postgresAdapter } from './postgres-adapter.js';
 import worker from './worker.js';
 
 const hash=process.env.BETA_AUTH_HASH||'';
 if(!/^[a-f0-9]{64}$/.test(hash)) throw Error('Set BETA_AUTH_HASH to a SHA-256 lowercase hexadecimal digest.');
 const port=Number(process.env.PORT||10000);
 const origin=new URL(process.env.PUBLIC_ORIGIN||process.env.RENDER_EXTERNAL_URL||('http://localhost:'+port)).origin;
-const db=openDatabase(process.env.DATABASE_PATH||'./data/prime.sqlite');
-const env={DB:d1Adapter(db),BETA_AUTH_HASH:hash,PRIME_PUBLIC_ORIGIN:origin,PRIME_INDEXABLE:'0'};
+const pool=openPostgres(process.env.DATABASE_URL);
+const db=postgresAdapter(pool);
+const rows=(await db.prepare("SELECT key,payload FROM game_data WHERE key IN ('report','players','auction_sets')").all()).results;
+const reference=Object.fromEntries(rows.map(r=>[r.key,JSON.parse(r.payload)]));
+if(reference.report?.statisticalBatches!==114||reference.players?.length!==279||reference.auction_sets?.sets?.flatMap(s=>s.ids).length!==279)throw Error('Core player data failed readiness checks');
+console.log('Verified 279 original players and auction sets in PostgreSQL');
+const env={DB:db,BETA_AUTH_HASH:hash,PRIME_PUBLIC_ORIGIN:origin,PRIME_INDEXABLE:'0'};
 const pending=new Set();
 const ctx={waitUntil(p){const task=Promise.resolve(p).catch(e=>console.error('Background task failed',e.message)).finally(()=>pending.delete(task));pending.add(task);}};
 function scheduled(){Promise.resolve(worker.scheduled({},env,ctx)).catch(e=>console.error('Scheduler failed',e.message));}
@@ -21,9 +26,9 @@ const server=http.createServer(async (req,res)=>{
     const url=new URL(req.url,origin);
     if(url.origin!==origin) {res.writeHead(400);res.end();return;}
     if(url.pathname==='/healthz' && ['GET','HEAD'].includes(req.method)){
-      db.prepare('SELECT 1').get();
+      await db.prepare('SELECT 1').first();
       res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
-      res.end(req.method==='HEAD'?undefined:JSON.stringify({ok:true}));return;
+      res.end(req.method==='HEAD'?undefined:JSON.stringify({ok:true,gameReady:true,players:279,storage:'postgresql'}));return;
     }
     const headers=new Headers();
     for(const [k,v] of Object.entries(req.headers)) if(v!==undefined) for(const x of Array.isArray(v)?v:[v])headers.append(k,x);
@@ -46,4 +51,4 @@ const server=http.createServer(async (req,res)=>{
   }catch(e){console.error('Request failed',e.message);if(!res.headersSent){res.writeHead(500,{'content-type':'application/json'});res.end('{"error":"Service unavailable"}');}else res.destroy();}
 });
 server.listen(port,'0.0.0.0',()=>console.log('Prime League listening on '+port));
-process.once('SIGTERM',()=>{clearInterval(timer);server.close(async()=>{await Promise.allSettled([...pending]);db.close();process.exit(0);});});
+process.once('SIGTERM',()=>{clearInterval(timer);server.close(async()=>{await Promise.allSettled([...pending]);await pool.end();process.exit(0);});});
