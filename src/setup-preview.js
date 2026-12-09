@@ -1,3 +1,19 @@
-import http from 'node:http';
-const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Prime League | Setup</title><style>body{margin:0;background:#080a09;color:#f4f7f5;font:16px system-ui;display:grid;min-height:100vh;place-items:center}main{max-width:560px;padding:32px}h1{font-size:48px;margin:12px 0;letter-spacing:-.05em}b{color:#22c55e}p{color:#acb5ae;line-height:1.65}small{color:#93a79b}</style><main><small>PRIME LEAGUE / DEPLOYMENT PREVIEW</small><h1>Own the <b>Game.</b></h1><p>Hosting setup is in progress. Auction and Arena are not yet available. The PostgreSQL migration and historical player data must be validated before gameplay is enabled.</p><p>No account registration or bidding is available in this preview.</p></main></html>';
-http.createServer((req,res)=>{const path=new URL(req.url,'http://localhost').pathname;res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('X-Content-Type-Options','nosniff');if(path==='/healthz'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true,stage:'setup',gameReady:false}));return;}if(path==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(html);return;}res.writeHead(503,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'Game not ready'}));}).listen(Number(process.env.PORT||10000),'0.0.0.0');
+// Existing Render service invokes this entry point. Keep the free service and URL.
+import {spawnSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
+import {createRequire} from 'node:module';
+if(process.env.DATABASE_URL && (process.env.BETA_ACCESS_PASSWORD || process.env.BETA_AUTH_HASH)){
+  // The legacy service's build command only syntax-checks this file.
+  // Install pinned runtime dependency once per fresh instance if absent.
+  const require=createRequire(import.meta.url);
+  try{require.resolve('pg');}catch{
+    const args=[existsSync('package-lock.json')?'ci':'install','--ignore-scripts','--omit=dev','--no-audit','--no-fund'];
+    const install=spawnSync('npm',args,{stdio:'inherit',timeout:90000});
+    if(install.status!==0)throw Error('PostgreSQL dependency installation failed');
+  }
+  const check=spawnSync('npm',['test'],{stdio:'inherit',timeout:90000});
+  if(check.status!==0)throw Error('Application compatibility tests failed');
+  await import('./render-server.js');
+}else{
+  await import('./unconfigured-preview.js');
+}
