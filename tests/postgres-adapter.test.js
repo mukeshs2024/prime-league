@@ -1,0 +1,9 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {translate,postgresAdapter} from '../src/postgres-adapter.js';
+test('preserves literals and binds placeholders',()=>assert.equal(translate("SELECT '?' AS q FROM rooms WHERE code=? AND revision=?"),"SELECT '?' AS q FROM rooms WHERE code=$1 AND revision=$2"));
+test('supports atomic ignored inserts',()=>assert.equal(translate("INSERT OR IGNORE INTO rooms(code,state,revision) VALUES(?,?,0)"),"INSERT INTO rooms(code,state,revision) VALUES($1,$2,0) ON CONFLICT DO NOTHING"));
+test('qualifies rate-limit upsert columns',()=>assert.match(translate("INSERT INTO request_limits_v15(key,count,expires) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 WHERE count<? RETURNING count"),/SET count=request_limits_v15\.count\+1 WHERE request_limits_v15\.count<\$3/));
+test('converts timestamps, JSON, and original alias case',()=>{let q=translate("SELECT CAST(json_extract(state,'$.updatedAt') AS INTEGER),json_extract(state,'$.roomIndex') AS roomIndex FROM rooms WHERE json_extract(state,'$.managed')=1");assert.match(q,/AS BIGINT/);assert.match(q,/"roomIndex"/);assert.match(q,/CASE WHEN/);});
+test('preserves transaction and rollback for batches',async()=>{const seen=[];let released=0;const pool={async connect(){return {async query(sql,params){seen.push([sql,params]);if(sql==='SELECT bad')throw Error('test');return {command:'SELECT',rows:[{x:1}],rowCount:1};},release(){released++;}}}};let db=postgresAdapter(pool);assert.equal(await db.prepare("SELECT ?").bind(1).first('x'),1);await assert.rejects(db.batch([db.prepare('SELECT ?').bind(2),db.prepare('SELECT bad')]));assert.equal(released,2);assert.ok(seen.some(x=>x[0]==='ROLLBACK'));assert.ok(seen.some(x=>x[0]==='COMMIT'));});
+test('rejects multiple statements',()=>assert.throws(()=>translate('SELECT 1; SELECT 2')));
