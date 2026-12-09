@@ -1,0 +1,14 @@
+{
+  "name": "prime-league",
+  "version": "0.31.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "start": "node src/render-server.js",
+    "test": "node --check src/worker.js && node --check src/render-server.js && node --test tests/*.test.js",
+    "db:import": "node scripts/import-data.js"
+  }
+}
