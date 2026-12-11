@@ -1,11 +1,19 @@
-# Render private beta deployment candidate
+# Prime League — Render + Supabase free deployment
 
-This adds a Node 24 HTTP adapter and SQLite compatibility layer around the existing Worker. No gameplay rewrite or source data is included. This configuration uses **one paid Render web service and a persistent disk**, not Supabase. Do not scale to multiple instances. Free Render storage is ephemeral. Review charges before creating the Blueprint.
+The original reference database has been recovered and copied to Supabase. The existing Render service uses the free instance plan in Singapore. No persistent disk is required.
 
-1. Export authorized reference tables from the original D1 database into a private JSON file, as an object mapping table names to arrays of column/value objects. See database/schema.sql. Exclude user records, tokens, rooms, operational data and secrets. The import script accepts reference tables only. Do not publish this file.
-2. Generate a new strong beta password and compute its SHA-256 hex digest over the literal string beta:<password> locally. Enter only the hash as BETA_AUTH_HASH in Render. The HTTP Basic username is beta.
-3. Create a Render Blueprint from this repository. Review paid service/disk charges. Build: npm install --ignore-scripts && npm test. Start: npm start. Health: /healthz (liveness only, not game readiness).
-4. Transfer the authorized reference JSON securely to the running service using an approved private transfer method; run npm run db:import -- /secure/path/reference.json in the service shell, then restart to clear caches. Never commit reference exports. Verify authenticated /health and /api/media-status and all Arena modes. The original Worker health response still labels storage Cloudflare D1; it is now SQLite via the adapter.
-5. Verify two independent browser sessions, simultaneous bids, timer, reconnect, host controls, ten sets, solo, profiles, rankings, Arena names and colors, mobile layouts. Run sustained load and licensing/security review before public release.
+## Finish the private beta configuration
 
-The adapter preserves the original private-beta authentication and same-origin checks. Analytics Engine is not connected. Socket-level IP rate limits may group clients behind Render's proxy; validate under real traffic and configure trusted proxy handling before public release. The hourly scheduler is wired into the Node process. Backups require a scheduled SQLite-consistent backup copied off-service and a restore drill; not configured by this commit. Do not treat the liveness endpoint as proof that the game is playable. No production service or billable resource was created.
+1. In the Supabase PrimeLeague SQL editor, assign a strong unique password to the existing least-privilege login role `prime_league_runtime` using `ALTER ROLE prime_league_runtime WITH PASSWORD 'YOUR_PRIVATE_PASSWORD';`. Replace the placeholder privately. Never commit or share the password.
+2. In the Supabase Connect dialog, copy the Session pooler connection string for this project. Replace its username with `prime_league_runtime.<project-ref>` and password with the new runtime password (URL-encode special characters). Keep the actual host and port displayed by Supabase.
+3. In the existing Render service's Environment page, set `DATABASE_URL` to that connection string and `BETA_ACCESS_PASSWORD` to a separate strong password of your choice. Save and deploy. The beta HTTP Basic username is `beta`. Do not paste either secret into chat or GitHub.
+4. Verify /healthz reports gameReady:true and storage:postgresql. Then verify authenticated /health, /api/sets, /api/media-status, Auction and Arena in a browser.
+5. Test multiplayer with two independent sessions, simultaneous bids, the 5-second timer, reconnection, mobile layout and profile/session behavior. Perform a sustained load test, security and asset-license review, and backup/restore drill before public launch.
+
+## Verified migration
+
+279 players, 10 auction sets, 277 matchup rows, 33 game reference rows, 193 stored images, 11 Arena format records, 4 season evidence records and 7 international matchup records. The original D1 database was preserved. The runtime role can read reference data but not change it; private operations table access is denied by default. All 28 tables have RLS enabled. PostgreSQL compatibility tests passed 6/6 on Render; end-to-end database connectivity and gameplay remain unverified.
+
+## Limits
+
+Free Render sleeps when idle; scheduled rooms are generated on demand when asleep. Free Supabase storage and usage limits apply. Do not enable paid add-ons or services without approval. User accounts and previous rooms were not migrated. The recovered dataset has 193 stored photographs, not 279. The current service stays in setup mode without credentials. No public production launch is claimed.
