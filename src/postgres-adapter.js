@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { X509Certificate } from 'node:crypto';
 const {Pool,types}=pg;
 types.setTypeParser(20,v=>{const n=Number(v);if(!Number.isSafeInteger(n))throw Error('Unsafe bigint');return n;});
 types.setTypeParser(1700,Number);
@@ -31,4 +32,23 @@ export function postgresAdapter(pool){
   }
   return {prepare:sql=>new Statement(sql),batch:statements=>run(async c=>{const results=[];for(const s of statements)results.push(await s.execute(c));return results;})};
 }
-export function openPostgres(connectionString){if(!connectionString)throw Error('DATABASE_URL required');return new Pool({connectionString,max:4,connectionTimeoutMillis:10000,idleTimeoutMillis:30000,ssl:{rejectUnauthorized:true}});}
+// Trust the provider's published root over verified HTTPS, not the database's untrusted presented chain.
+export async function openPostgres(connectionString){
+  if(!connectionString)throw Error('DATABASE_URL required');
+  const url=new URL(connectionString);
+  for(const k of ['ssl','sslmode','sslcert','sslkey','sslrootcert','uselibpqcompat'])url.searchParams.delete(k);
+  const ssl={rejectUnauthorized:true};
+  if(url.hostname.endsWith('.pooler.supabase.com')||url.hostname.endsWith('.supabase.co')){
+    let ca=process.env.SUPABASE_CA_CERT?.replace(/\\n/g,'\n');
+    if(!ca){
+      const response=await fetch('https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt',{signal:AbortSignal.timeout(15000),redirect:'error'});
+      if(!response.ok)throw Error('Supabase CA download failed: '+response.status);
+      ca=await response.text();
+    }
+    const root=new X509Certificate(ca);
+    if(!root.ca||!root.subject.includes('Supabase Root 2021 CA')||!root.verify(root.publicKey)||Date.parse(root.validTo)<=Date.now())throw Error('Invalid Supabase root certificate');
+    ssl.ca=ca;
+    console.log('Supabase root CA loaded; TLS certificate verification enabled');
+  }
+  return new Pool({connectionString:url.toString(),max:4,connectionTimeoutMillis:15000,idleTimeoutMillis:30000,ssl});
+}
